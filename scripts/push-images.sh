@@ -9,6 +9,8 @@ else
   IMAGE_PREFIX="${REGISTRY}"
 fi
 VERSION=${VERSION:-0.1.0}
+# Must match the value given to build-images.sh.
+EXTRA_TAGS=${EXTRA_TAGS-latest}
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 # Local registry:2 is plain HTTP; Podman/Buildah need registries.conf, Docker needs daemon.json.
@@ -37,9 +39,10 @@ CORE_SERVICES=(
 echo ""
 echo "Pushing core services..."
 for service in "${CORE_SERVICES[@]}"; do
-  echo "Pushing $service:$VERSION..."
-  $PUSH_CLI push "$IMAGE_PREFIX/$service:$VERSION"
-  $PUSH_CLI push "$IMAGE_PREFIX/$service:latest"
+  for tag in $VERSION $EXTRA_TAGS; do
+    echo "Pushing $service:$tag..."
+    $PUSH_CLI push "$IMAGE_PREFIX/$service:$tag"
+  done
 done
 
 echo ""

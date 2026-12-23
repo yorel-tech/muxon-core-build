@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Install Muxon Core from the packaged Compose kit with locally built images, then check that a
+# user could sign in and that the worker and console proxy are up. Leaves nothing behind.
+#
+# Usage: VERSION=1.2.3 REGISTRY=ghcr.io/yorel-tech ./scripts/smoke-test-install.sh
+#
+# Env:
+#   VERSION, REGISTRY, REGISTRY_NAMESPACE   same values as build-images.sh
+#   SMOKE_HTTPS_PORT                        host port for the test install (default 8443)
+#   KEYCLOAK_IMAGE                          other source for the bundled Keycloak image
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+BUILD_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
+REGISTRY=${REGISTRY:-localhost:5000}
+: "${REGISTRY_NAMESPACE:=yorel}"
+VERSION=${VERSION:-$(tr -d '[:space:]' <"$BUILD_ROOT/VERSION")}
+PORT=${SMOKE_HTTPS_PORT:-8443}
+URL="https://localhost:${PORT}"
+REALM="$URL/realms/muxon-dev"
+
+if [[ -n "$(docker ps -aq --filter label=com.docker.compose.project=muxon)" ]] ||
+  [[ -n "$(docker volume ls -q --filter label=com.docker.compose.project=muxon)" ]]; then
+  echo "ERROR: a Muxon Compose install already exists on this host; not touching it." >&2
+  exit 1
+fi
+
+export VERSION
+"$SCRIPT_DIR/package-compose-install.sh"
+
+WORK=$(mktemp -d)
+compose() { docker compose -f "$WORK/kit/compose/muxon.yml" "$@"; }
+cleanup() {
+  local status=$?
+  if [[ -f "$WORK/kit/compose/.env" ]]; then
+    if [[ "$status" -ne 0 ]]; then
+      compose ps -a || true
+      compose logs --no-color --tail 80 || true
+    fi
+    compose down -v --remove-orphans >/dev/null 2>&1 || true
+  fi
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+mkdir "$WORK/kit"
+tar -xzf "$BUILD_ROOT/dist/compose-install/muxon-compose-install-${VERSION}.tar.gz" \
+  -C "$WORK/kit" --strip-components 1
+
+export MUXON_IMAGE_PREFIX="${REGISTRY}/${REGISTRY_NAMESPACE}"
+(cd "$WORK/kit" && ./install.sh --non-interactive --public-host localhost --https-port "$PORT" \
+  --admin-user admin@example.com)
+
+request() { curl -sk --noproxy '*' "$@"; }
+fail() {
+  echo "ERROR: $*" >&2
+  exit 1
+}
+
+echo "==> Web console"
+request -f "$URL/" | grep -qi '<html' || fail "the console did not serve a page"
+request -f "$URL/api/oidc-config" | grep -qF "\"authority\":\"$REALM\"" ||
+  fail "the console points browsers at the wrong sign-in address"
+
+echo "==> Sign-in"
+request -f "$REALM/.well-known/openid-configuration" | grep -qF "\"issuer\":\"$REALM\"" ||
+  fail "Keycloak reports the wrong issuer"
+login_page=$(request -L "$REALM/protocol/openid-connect/auth?client_id=muxon-web&response_type=code&scope=openid&redirect_uri=$URL/auth/callback")
+grep -q 'id="kc-form-login"' <<<"$login_page" || fail "Keycloak did not show the sign-in form"
+
+echo "==> API"
+code=$(request -o /dev/null -w '%{http_code}' "$URL/api/v1/tenants")
+[[ "$code" == "401" ]] || fail "expected 401 from the API without a token, got $code"
+
+# The API must accept tokens from the bundled Keycloak. This one belongs to a service account that
+# is not a Muxon user, so it proves that the signature and issuer were accepted, not a user's role.
+token=$(request -f -d grant_type=client_credentials -d client_id=muxon-api \
+  --data-urlencode "client_secret@$WORK/kit/secrets/muxon-oidc-secret" \
+  "$REALM/protocol/openid-connect/token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+[[ -n "$token" ]] || fail "Keycloak did not issue a token"
+request -o /dev/null -D "$WORK/headers" -H "Authorization: Bearer $token" "$URL/api/v1/tenants"
+if grep -qi 'invalid_token' "$WORK/headers"; then
+  cat "$WORK/headers" >&2
+  fail "the API rejected a token from the bundled Keycloak"
+fi
+
+echo "==> VM console proxy"
+code=$(request --http1.1 -o /dev/null -w '%{http_code}' --max-time 5 \
+  -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+  -H 'Sec-WebSocket-Key: c21va2UtdGVzdC1rZXkhIQ==' -H "Origin: $URL" \
+  "$URL/ws/console?token=none" || true)
+[[ "$code" == "101" ]] || fail "expected the console proxy to accept a WebSocket, got $code"
+
+echo "==> Reinstalling over the same data"
+# New containers and no generated config, as after an upgrade.
+compose down >/dev/null 2>&1
+docker volume rm muxon_service_config >/dev/null
+compose up -d >/dev/null 2>&1
+deadline=$((SECONDS + 300))
+until request -f "$URL/api/v1/status" >/dev/null && request -f "$REALM" >/dev/null; do
+  [[ "$SECONDS" -lt "$deadline" ]] || fail "the install did not come back on its existing data"
+  sleep 3
+done
+
+echo "Install smoke test passed for $VERSION"

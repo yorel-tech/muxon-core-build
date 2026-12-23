@@ -12,6 +12,8 @@ else
   IMAGE_PREFIX="${REGISTRY}"
 fi
 VERSION=${VERSION:-0.1.0}
+# Further tags for the same images, space separated. Set it empty for none.
+EXTRA_TAGS=${EXTRA_TAGS-latest}
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 BUILD_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
@@ -52,6 +54,15 @@ require_jar "$CORE_DIR/services/muxon-initializer" "muxon-initializer"
 require_jar "$CORE_DIR/services/orchestrator" "orchestrator"
 require_jar "$CORE_DIR/services/console-proxy" "console-proxy"
 
+# -t arguments for one image: VERSION plus every extra tag.
+set_tag_args() {
+  local tag
+  TAG_ARGS=(-t "$IMAGE_PREFIX/$1:$VERSION")
+  for tag in $EXTRA_TAGS; do
+    TAG_ARGS+=(-t "$IMAGE_PREFIX/$1:$tag")
+  done
+}
+
 CORE_SERVICES=(
   "core-services"
   "orchestrator"
@@ -63,18 +74,18 @@ echo ""
 echo "Building core services..."
 for service in "${CORE_SERVICES[@]}"; do
   echo "Building $service..."
+  set_tag_args "$service"
   docker build \
-    -t "$IMAGE_PREFIX/$service:$VERSION" \
-    -t "$IMAGE_PREFIX/$service:latest" \
+    "${TAG_ARGS[@]}" \
     -f "$CORE_DIR/services/$service/Dockerfile" \
     "$CORE_DIR"
 done
 
 echo ""
 echo "Building web frontend..."
+set_tag_args web
 docker build \
-  -t "$IMAGE_PREFIX/web:$VERSION" \
-  -t "$IMAGE_PREFIX/web:latest" \
+  "${TAG_ARGS[@]}" \
   "$WEB_DIR"
 
 echo ""

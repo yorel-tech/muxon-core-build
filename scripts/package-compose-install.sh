@@ -9,7 +9,7 @@
 #   dist/compose-install/muxon-compose-install-<version>.zip
 #
 # The archive contains pristine templates only. Runtime files
-# (secrets/, initial-config.yaml, realm-muxon-dev.runtime.json) are not packed.
+# (secrets/, certs/, compose/.env, initial-config.yaml, realm-muxon-dev.runtime.json) are not packed.
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -43,6 +43,8 @@ require_file "$CORE_DIR/install.sh"
 require_file "$CORE_DIR/compose/muxon.yml"
 require_file "$CORE_DIR/compose/initial-config.yaml.template"
 require_file "$CORE_DIR/compose/keycloak/realm-muxon-dev.json"
+require_file "$CORE_DIR/compose/gateway/Caddyfile"
+require_file "$CORE_DIR/compose/postgres/init-keycloak.sql"
 require_file "$CORE_DIR/scripts/create-secrets.sh"
 
 KIT_NAME="muxon-compose-install-${VERSION}"
@@ -51,13 +53,15 @@ STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 KIT="$STAGE/$KIT_NAME"
 
-mkdir -p "$KIT/compose/keycloak" "$KIT/scripts"
+mkdir -p "$KIT/compose/keycloak" "$KIT/compose/gateway" "$KIT/compose/postgres" "$KIT/scripts"
 install -m 0644 "$CORE_DIR/INSTALL.md" "$KIT/INSTALL.md"
 install -m 0755 "$CORE_DIR/install.sh" "$KIT/install.sh"
 printf '%s\n' "$VERSION" >"$KIT/VERSION"
 install -m 0644 "$CORE_DIR/compose/muxon.yml" "$KIT/compose/muxon.yml"
 install -m 0644 "$CORE_DIR/compose/initial-config.yaml.template" "$KIT/compose/initial-config.yaml.template"
 install -m 0644 "$CORE_DIR/compose/keycloak/realm-muxon-dev.json" "$KIT/compose/keycloak/realm-muxon-dev.json"
+install -m 0644 "$CORE_DIR/compose/gateway/Caddyfile" "$KIT/compose/gateway/Caddyfile"
+install -m 0644 "$CORE_DIR/compose/postgres/init-keycloak.sql" "$KIT/compose/postgres/init-keycloak.sql"
 install -m 0755 "$CORE_DIR/scripts/create-secrets.sh" "$KIT/scripts/create-secrets.sh"
 
 if ! grep -q '__SYSTEM_ADMIN_USERNAME__' "$KIT/compose/initial-config.yaml.template"; then
@@ -68,7 +72,7 @@ if ! grep -q '${MUXON_API_CLIENT_SECRET}' "$KIT/compose/keycloak/realm-muxon-dev
   echo "ERROR: realm template is missing \${MUXON_API_CLIENT_SECRET}" >&2
   exit 1
 fi
-if [[ -e "$KIT/secrets" || -e "$KIT/initial-config.yaml" || -e "$KIT/compose/keycloak/realm-muxon-dev.runtime.json" ]]; then
+if [[ -e "$KIT/secrets" || -e "$KIT/certs" || -e "$KIT/compose/.env" || -e "$KIT/initial-config.yaml" || -e "$KIT/compose/keycloak/realm-muxon-dev.runtime.json" ]]; then
   echo "ERROR: staging directory contains runtime files" >&2
   exit 1
 fi
