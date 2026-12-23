@@ -30,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      core_sha: ${{ steps.sources.outputs.core_sha }}
+      web_sha: ${{ steps.sources.outputs.web_sha }}
     steps:
       - name: Resolve version
         id: version
@@ -62,22 +64,20 @@ jobs:
           repository: ${{ secrets.PUBLIC_WEB_REPO || format('{0}/muxon-web', github.repository_owner) }}
           path: muxon-web
           token: ${{ secrets.PUBLIC_REPO_READ_TOKEN || github.token }}
+      - name: Record source commits
+        id: sources
+        run: |
+          echo "core_sha=$(git -C muxon-core rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "web_sha=$(git -C muxon-web rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           java-version: "25"
           distribution: temurin
           cache: gradle
           cache-dependency-path: muxon-core/**/*.gradle*
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: muxon-web/package-lock.json
-      - name: Build artifacts
-        run: |
-          set -euo pipefail
-          (cd muxon-core && ./gradlew build -x test -x :integration-tests:test --no-daemon)
-          (cd muxon-web && npm ci && npm run build)
+      - name: Build service JARs
+        # Formatting, lint and tests gate pull requests in muxon-core; they must not block images.
+        run: make -C muxon-core-build build-oss
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -93,6 +93,7 @@ jobs:
         run: |
           set -euo pipefail
           ./scripts/build-images.sh
+          ./scripts/smoke-test-install.sh
           ./scripts/push-images.sh
 
   release:
@@ -132,6 +133,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ secrets.PUBLIC_CORE_REPO || format('{0}/muxon-core', github.repository_owner) }}
+          # The commit the images were built from; empty (default branch) on a dry run.
+          ref: ${{ needs.images.outputs.core_sha }}
           path: muxon-core
           token: ${{ secrets.PUBLIC_REPO_READ_TOKEN || github.token }}
       - name: Install Helm
@@ -161,6 +164,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           PUBLISH: ${{ steps.version.outputs.publish }}
           GH_TOKEN: ${{ github.token }}
+          CORE_SHA: ${{ needs.images.outputs.core_sha }}
+          WEB_SHA: ${{ needs.images.outputs.web_sha }}
         run: |
           set -euo pipefail
           HELM_TGZ="${GITHUB_WORKSPACE}/dist/helm/muxon-core-${VERSION}.tgz"
@@ -174,12 +179,15 @@ jobs:
             echo "Muxon Core ${VERSION}"
             echo
             echo "Assets:"
-            echo "- Helm chart: muxon-core-${VERSION}.tgz"
             echo "- Compose install kit: muxon-compose-install-${VERSION}.tar.gz and .zip"
-            echo
-            echo "Image tag: ghcr.io/${{ github.repository_owner }}/yorel/core-services:${VERSION}"
+            echo "- Helm chart: muxon-core-${VERSION}.tgz (API only: no web console, job worker or console proxy yet)"
             echo
             echo "Unpack the kit and run ./install.sh, or follow INSTALL.md."
+            echo
+            echo "Images under ghcr.io/${{ github.repository_owner }}/yorel/, tag ${VERSION}:"
+            echo "core-services, orchestrator, console-proxy, muxon-initializer, web"
+            echo
+            echo "Built from ${{ github.repository_owner }}/muxon-core@${CORE_SHA:-dry run} and ${{ github.repository_owner }}/muxon-web@${WEB_SHA:-dry run}"
           } >"$NOTES_FILE"
           echo "gh release create v${VERSION} ${HELM_TGZ} ${COMPOSE_TGZ} ${COMPOSE_ZIP}"
           if [[ "$PUBLISH" != "true" ]]; then

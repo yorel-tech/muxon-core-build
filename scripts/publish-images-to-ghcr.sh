@@ -25,6 +25,8 @@ OWNER="${OWNER:-yorel}"
 export REGISTRY="${REGISTRY:-ghcr.io/${OWNER}}"
 export VERSION="${VERSION:-main.local}"
 export VARIANT
+# "latest" belongs to releases.
+export EXTRA_TAGS="${EXTRA_TAGS-}"
 export REGISTRY_NAMESPACE="${REGISTRY_NAMESPACE:-yorel}"
 
 echo "=== Publish images to GHCR ==="

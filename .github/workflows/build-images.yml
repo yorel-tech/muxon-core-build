@@ -17,6 +17,7 @@ on:
     branches: [main]
 
 permissions:
+  actions: write
   contents: read
   packages: write
 
@@ -28,6 +29,12 @@ jobs:
       should_run: ${{ steps.decide.outputs.should_run }}
       version: ${{ steps.decide.outputs.version }}
     steps:
+      - name: Keep the schedule on
+        # GitHub disables schedules after 60 days without a commit. Enabling restarts the count.
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/build-images.yml/enable"
       - uses: actions/checkout@v4
       - name: Decide whether to build
         id: decide
@@ -83,16 +90,9 @@ jobs:
           distribution: temurin
           cache: gradle
           cache-dependency-path: muxon-core/**/*.gradle*
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: muxon-web/package-lock.json
-      - name: Build artifacts
-        run: |
-          set -euo pipefail
-          (cd muxon-core && ./gradlew build -x test -x :integration-tests:test --no-daemon)
-          (cd muxon-web && npm ci && npm run build)
+      - name: Build service JARs
+        # Formatting, lint and tests gate pull requests in muxon-core; they must not block images.
+        run: make -C muxon-core-build build-oss
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -107,5 +107,8 @@ jobs:
           VARIANT: oss
         run: |
           set -euo pipefail
+          # "latest" belongs to releases, see oss-release.yml.
+          export EXTRA_TAGS="main main-$(git -C ../muxon-core rev-parse --short HEAD)"
           ./scripts/build-images.sh
+          ./scripts/smoke-test-install.sh
           ./scripts/push-images.sh

@@ -66,6 +66,14 @@ VERSION=1.2.3 ./scripts/package-compose-install.sh
 # dist/compose-install/muxon-compose-install-1.2.3.zip
 ```
 
+Before you publish, install from that kit with the images you just built and check sign-in, the API and the console proxy (needs a host without an existing Muxon Compose install):
+
+```bash
+VERSION=1.2.3 ./scripts/smoke-test-install.sh
+```
+
+Both workflows run this test before they push images.
+
 `.github/workflows/oss-release.yml` builds that archive and attaches it to the GitHub Release next to the Helm chart. The weekly `build-images` workflow does not publish the kit.
 
 ## Useful variables
@@ -75,3 +83,12 @@ VERSION=1.2.3 ./scripts/package-compose-install.sh
 | `VERSION` | contents of `VERSION` | Image tag |
 | `REGISTRY` | `localhost:5000` | Registry host |
 | `REGISTRY_NAMESPACE` | `yorel` | Path under registry |
+| `EXTRA_TAGS` | `latest` | Further image tags, space separated |
+
+## Releasing
+
+1. Run the **OSS Release** workflow by hand with the version and `publish` off. It packages the kit and the chart without publishing anything.
+2. Push a tag such as `v1.2.3` to this repository, or run the workflow again with `publish` on. It builds the images from the default branches of `muxon-core` and `muxon-web`, tests the install, pushes the images as `1.2.3` and `latest`, and creates the GitHub Release.
+3. First release only: make the five image packages public in the organization's package settings, or nobody outside it can pull them.
+
+`build-images.yml` publishes `main` images every Monday. It never moves `latest`.
