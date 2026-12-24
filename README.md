@@ -58,7 +58,7 @@ make publish-ghcr-oss
 
 ## Compose install kit
 
-Package the operator kit (Compose file, templates, `install.sh`, `INSTALL.md`) for a versioned OSS release:
+Package the operator kit (Compose file, templates, `install.sh`, `muxon.sh`, `INSTALL.md`) for a versioned OSS release:
 
 ```bash
 VERSION=1.2.3 ./scripts/package-compose-install.sh
@@ -66,7 +66,7 @@ VERSION=1.2.3 ./scripts/package-compose-install.sh
 # dist/compose-install/muxon-compose-install-1.2.3.zip
 ```
 
-Before you publish, install from that kit with the images you just built and check sign-in, the API and the console proxy (needs a host without an existing Muxon Compose install):
+Before you publish, install from that kit with the images you just built and check sign-in, the API, the console proxy and a backup, restore and upgrade (needs a host without an existing Muxon Compose install):
 
 ```bash
 VERSION=1.2.3 ./scripts/smoke-test-install.sh
