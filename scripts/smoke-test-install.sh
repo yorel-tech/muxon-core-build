@@ -102,4 +102,17 @@ until request -f "$URL/api/v1/status" >/dev/null && request -f "$REALM" >/dev/nu
   sleep 3
 done
 
+echo "==> Backup, restore and upgrade"
+# A signing key that survives the round trip shows that Keycloak's database came back.
+realm_key() { request -f "$REALM" | sed -n 's/.*"public_key":"\([^"]*\)".*/\1/p'; }
+key_before=$(realm_key)
+[[ -n "$key_before" ]] || fail "Keycloak did not report its signing key"
+(cd "$WORK/kit" && ./muxon.sh backup -o "$WORK/backup.tar.gz")
+# Lose the database, as after a disk failure, then restore over what is left.
+compose down >/dev/null 2>&1
+docker volume rm muxon_postgres_data >/dev/null
+(cd "$WORK/kit" && ./muxon.sh restore "$WORK/backup.tar.gz" --yes --no-safety-backup)
+[[ "$(realm_key)" == "$key_before" ]] || fail "the restore did not bring Keycloak's data back"
+(cd "$WORK/kit" && ./muxon.sh upgrade --version "$VERSION")
+
 echo "Install smoke test passed for $VERSION"
