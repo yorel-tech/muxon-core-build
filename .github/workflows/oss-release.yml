@@ -180,7 +180,7 @@ jobs:
             echo
             echo "Assets:"
             echo "- Compose install kit: muxon-compose-install-${VERSION}.tar.gz and .zip"
-            echo "- Helm chart: muxon-core-${VERSION}.tgz (API only: no web console, job worker or console proxy yet)"
+            echo "- Helm chart: muxon-core-${VERSION}.tgz"
             echo
             echo "Unpack the kit and run ./install.sh, or follow INSTALL.md."
             echo
