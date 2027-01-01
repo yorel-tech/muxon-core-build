@@ -33,9 +33,9 @@ if [ "$VARIANT" = "oss" ]; then
     sed -i.bak "s/^version:.*/version: $VERSION/" $CHART_DIR/Chart.yaml
     sed -i.bak "s/^appVersion:.*/appVersion: $VERSION/" $CHART_DIR/Chart.yaml
     
-    # Update image registry and tag in values.yaml
-    sed -i.bak "s|repository:.*|repository: ${IMAGE_PREFIX}/core-services|g" $CHART_DIR/values.yaml
-    sed -i.bak "s|tag:.*|tag: $VERSION|g" $CHART_DIR/values.yaml
+    # Update image registry and tag in values.yaml; they hold for every Muxon image
+    sed -i.bak "s|^  prefix:.*|  prefix: ${IMAGE_PREFIX}|" $CHART_DIR/values.yaml
+    sed -i.bak "s|^  tag:.*|  tag: \"$VERSION\"|" $CHART_DIR/values.yaml
     
     # Package the chart
     helm package $CHART_DIR -d ../dist/helm/
