@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install Muxon Core from the packaged Compose kit with locally built images, then check that a
-# user could sign in and that the worker and console proxy are up. Leaves nothing behind.
+# user could sign in, that the worker and console proxy are up, and that a plugin can be switched on.
+# Leaves nothing behind.
 #
 # Usage: VERSION=1.2.3 REGISTRY=ghcr.io/yorel-tech ./scripts/smoke-test-install.sh
 #
@@ -12,6 +13,7 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 BUILD_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
+CORE_DIR="${MUXON_CORE_DIR:-$BUILD_ROOT/../muxon-core}"
 REGISTRY=${REGISTRY:-localhost:5000}
 : "${REGISTRY_NAMESPACE:=yorel}"
 VERSION=${VERSION:-$(tr -d '[:space:]' <"$BUILD_ROOT/VERSION")}
@@ -29,7 +31,11 @@ export VERSION
 "$SCRIPT_DIR/package-compose-install.sh"
 
 WORK=$(mktemp -d)
-compose() { docker compose -f "$WORK/kit/compose/muxon.yml" "$@"; }
+compose() {
+  local files=(-f "$WORK/kit/compose/muxon.yml")
+  [[ ! -f "$WORK/kit/compose/plugins.yml" ]] || files+=(-f "$WORK/kit/compose/plugins.yml")
+  docker compose "${files[@]}" "$@"
+}
 cleanup() {
   local status=$?
   if [[ -f "$WORK/kit/compose/.env" ]]; then
@@ -91,6 +97,31 @@ code=$(request --http1.1 -o /dev/null -w '%{http_code}' --max-time 5 \
   "$URL/ws/console?token=none" || true)
 [[ "$code" == "101" ]] || fail "expected the console proxy to accept a WebSocket, got $code"
 
+echo "==> Plugin"
+# The sample plugin of muxon-core, which is not part of the kit.
+SAMPLE="$CORE_DIR/samples/sample-plugin"
+[[ -d "$SAMPLE/build/install" ]] || fail "missing the sample plugin. Run first: make build-oss"
+docker build -q -t "$MUXON_IMAGE_PREFIX/plugin-sample:$VERSION" "$SAMPLE" >/dev/null
+install -D -m 0644 "$SAMPLE/src/main/resources/plugin.yaml" "$WORK/kit/plugins/sample/plugin.yaml"
+(cd "$WORK/kit" && ./muxon.sh plugin enable sample --with email-sender --yes)
+
+in_database() { compose exec -T postgres psql -U muxon -d "$1" -v ON_ERROR_STOP=1 -tAc "$2" </dev/null; }
+plugin_works() { (cd "$WORK/kit" && ./muxon.sh plugin list) | grep -q '^sample .*works'; }
+wait_for_plugin() {
+  local deadline=$((SECONDS + 180))
+  until plugin_works; do
+    [[ "$SECONDS" -lt "$deadline" ]] || fail "the plugin does not work $1"
+    sleep 5
+  done
+}
+wait_for_plugin "after it was switched on"
+in_database muxon_plugin_sample "INSERT INTO items (id, tenant_id, text) VALUES ('1', 'none', 'kept')" >/dev/null
+# Core asks the plugin for the code of its pages and delivers it itself.
+code_hash=$(in_database muxon "SELECT code_hash FROM plugin_ui_modules WHERE code_hash IS NOT NULL LIMIT 1")
+request -f "$URL/api/v1/ui/modules/$code_hash.js" | grep -q 'export' || fail "the code of a page is missing"
+code=$(request -o /dev/null -w '%{http_code}' "$URL/api/v1/plugins/sample/overview")
+[[ "$code" == "401" ]] || fail "expected 401 from the API of the plugin without a token, got $code"
+
 echo "==> Reinstalling over the same data"
 # New containers and no generated config, as after an upgrade.
 compose down >/dev/null 2>&1
@@ -113,6 +144,12 @@ compose down >/dev/null 2>&1
 docker volume rm muxon_postgres_data >/dev/null
 (cd "$WORK/kit" && ./muxon.sh restore "$WORK/backup.tar.gz" --yes --no-safety-backup)
 [[ "$(realm_key)" == "$key_before" ]] || fail "the restore did not bring Keycloak's data back"
+wait_for_plugin "after the restore"
+[[ "$(in_database muxon_plugin_sample "SELECT text FROM items")" == "kept" ]] ||
+  fail "the restore did not bring the data of the plugin back"
 (cd "$WORK/kit" && ./muxon.sh upgrade --version "$VERSION")
+wait_for_plugin "after the upgrade"
+(cd "$WORK/kit" && ./muxon.sh plugin disable sample)
+! plugin_works || fail "the plugin is still on"
 
 echo "Install smoke test passed for $VERSION"
