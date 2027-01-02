@@ -42,6 +42,7 @@ build-oss:
 		:services:orchestrator:bootJar \
 		:services:console-proxy:bootJar \
 		:services:muxon-edge-agent:installDist \
+		:samples:sample-plugin:installDist \
 		-x test \
 		--no-daemon
 
