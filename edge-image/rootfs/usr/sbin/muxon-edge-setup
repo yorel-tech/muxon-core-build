@@ -1,0 +1,61 @@
+#!/bin/sh
+# Takes the settings from the disk that Muxon attaches for the first start, and keeps them. The disk
+# is removed after Muxon reached the agent. Its files are read as text, and none of it is run.
+set -eu
+
+state=/var/lib/muxon-edge
+conf=$state/edge.conf
+seed=/run/muxonedge
+
+setting() { sed -n "s/^$1=//p" "$2" | head -n 1; }
+
+mkdir -p "$seed"
+if device=$(findfs LABEL=MUXONEDGE) && mount -t iso9660 -o ro "$device" "$seed"; then
+  # A new build ID means a new VM. With the same one, the agent's own certificate stays.
+  if [ ! -f "$conf" ] \
+    || [ "$(setting BUILD_ID "$seed/edge.conf")" != "$(setting BUILD_ID "$conf")" ]; then
+    mkdir -p "$state/tls"
+    cp "$seed/server.pem" "$seed/ca.crt" "$state/tls/"
+    chmod 700 "$state/tls"
+    chmod 600 "$state/tls/server.pem"
+    cp "$seed/edge.conf" "$conf"
+    sync
+  fi
+  umount "$seed"
+fi
+if [ ! -f "$conf" ]; then
+  echo "No settings: the disk with the label MUXONEDGE is missing" >&2
+  exit 1
+fi
+chown -R muxon-edge:muxon-edge "$state"
+
+card() {
+  for path in /sys/class/net/*; do
+    if [ "$(cat "$path/address")" = "$1" ]; then
+      basename "$path"
+      return 0
+    fi
+  done
+  return 1
+}
+
+rename() {
+  current=$(card "$1") || { echo "No network card has the address $1" >&2; exit 1; }
+  if [ "$current" != "$2" ]; then
+    ip link set "$current" down
+    ip link set "$current" name "$2"
+  fi
+  ip link set "$2" up
+}
+
+ip link set lo up
+rename "$(setting MANAGEMENT_MAC "$conf")" muxonmgmt
+rename "$(setting PUBLIC_MAC "$conf")" muxonpub
+ip addr replace "$(setting MANAGEMENT_ADDRESS "$conf")" dev muxonmgmt
+gateway=$(setting MANAGEMENT_GATEWAY "$conf")
+[ -z "$gateway" ] || ip route replace default via "$gateway" dev muxonmgmt
+
+: > /run/resolv.conf
+for server in $(setting DNS_SERVERS "$conf"); do
+  echo "nameserver $server" >> /run/resolv.conf
+done

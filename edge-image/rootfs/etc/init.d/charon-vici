@@ -1,0 +1,25 @@
+#!/sbin/openrc-run
+description="strongSwan for the VPN tunnels, which the edge agent controls"
+
+supervisor=supervise-daemon
+command=/usr/lib/strongswan/charon
+respawn_delay=2
+respawn_max=0
+output_logger="logger -t charon"
+error_logger="logger -t charon"
+
+depend() {
+  need muxon-config
+}
+
+# Lets the agent use the control socket.
+start_post() {
+  for _ in $(seq 60); do
+    if [ -S /run/charon.vici ]; then
+      chgrp muxon-edge /run/charon.vici && chmod 660 /run/charon.vici
+      return 0
+    fi
+    sleep 1
+  done
+  ewarn "strongSwan did not open its control socket, so VPN tunnels do not work"
+}

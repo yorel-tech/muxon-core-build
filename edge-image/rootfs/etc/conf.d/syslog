@@ -1,0 +1,2 @@
+# Everything goes to the serial console, which Proxmox shows. Nothing is kept on the disk.
+SYSLOGD_OPTS="-O /dev/console"

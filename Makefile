@@ -1,4 +1,4 @@
-.PHONY: help build-oss images-oss images-oss-push helm-oss compose-install publish-ghcr-oss registry-up registry-down
+.PHONY: help check build-oss images-oss images-oss-push helm-oss compose-install publish-ghcr-oss registry-up registry-down
 
 VERSION := $(shell cat VERSION)
 REGISTRY ?= localhost:5000
@@ -11,6 +11,7 @@ help:
 	@echo "  Your user must be in the docker group (see README)."
 	@echo ""
 	@echo "  make build-oss          Build JARs needed by core-services image"
+	@echo "  make check              Test the scripts of this repository"
 	@echo "  make images-oss         Build OSS Docker images (no push)"
 	@echo "  make images-oss-push    Build + push OSS images to \$$REGISTRY"
 	@echo "  make helm-oss           Package muxon-core Helm chart"
@@ -27,6 +28,11 @@ registry-up:
 registry-down:
 	docker compose -f registry-compose.yml down
 
+check:
+	shellcheck -x scripts/add-edge-image.sh edge-image/build.sh tests/*.sh
+	shellcheck -s sh edge-image/check.sh edge-image/configure.sh edge-image/assemble.sh
+	./tests/edge-image-test.sh
+
 # Service Dockerfiles copy prebuilt JARs from the host.
 build-oss:
 	@echo "Building OSS JARs required for Docker images (version $(VERSION))..."
@@ -35,6 +41,7 @@ build-oss:
 		:services:muxon-initializer:bootJar \
 		:services:orchestrator:bootJar \
 		:services:console-proxy:bootJar \
+		:services:muxon-edge-agent:installDist \
 		-x test \
 		--no-daemon
 

@@ -1,0 +1,32 @@
+#!/sbin/openrc-run
+description="Muxon edge agent"
+
+state=/var/lib/muxon-edge
+
+supervisor=supervise-daemon
+command=/opt/muxon-edge-agent/bin/muxon-edge-agent
+command_user="muxon-edge:muxon-edge"
+# The one right that nft and ip need. The programs that the agent starts get it too.
+capabilities="^cap_net_admin"
+respawn_delay=2
+respawn_max=0
+output_logger="logger -t muxon-edge"
+error_logger="logger -t muxon-edge"
+
+export JAVA_HOME=/opt/java
+export MUXON_EDGE_AGENT_OPTS="-Xms32m -Xmx128m -XX:+UseSerialGC \
+  -Dio.grpc.netty.shaded.io.netty.transport.noNative=true \
+  -Dio.grpc.netty.shaded.io.netty.handler.ssl.noOpenSsl=true \
+  -Dio.grpc.netty.shaded.io.netty.noUnsafe=true"
+
+depend() {
+  need muxon-config
+  after charon-vici
+}
+
+start_pre() {
+  address=$(sed -n 's/^MANAGEMENT_ADDRESS=//p' "$state/edge.conf" | head -n 1)
+  port=$(sed -n 's/^AGENT_PORT=//p' "$state/edge.conf" | head -n 1)
+  command_args="--port ${port:-7443} --bind ${address%/*} --tls-dir $state/tls \
+    --state-dir $state --identity muxon-control-plane"
+}
