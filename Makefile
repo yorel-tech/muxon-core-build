@@ -35,6 +35,7 @@ build-oss:
 		:services:muxon-initializer:bootJar \
 		:services:orchestrator:bootJar \
 		:services:console-proxy:bootJar \
+		:samples:sample-plugin:installDist \
 		-x test \
 		--no-daemon
 

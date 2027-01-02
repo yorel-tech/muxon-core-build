@@ -66,6 +66,13 @@ install -m 0644 "$CORE_DIR/compose/gateway/Caddyfile" "$KIT/compose/gateway/Cadd
 install -m 0644 "$CORE_DIR/compose/postgres/init-keycloak.sql" "$KIT/compose/postgres/init-keycloak.sql"
 install -m 0755 "$CORE_DIR/scripts/create-secrets.sh" "$KIT/scripts/create-secrets.sh"
 
+# Each plugin of the kit is a folder with its manifest. Its image has the version of the kit.
+for manifest in "$CORE_DIR"/plugins/*/plugin.yaml; do
+  [[ -f "$manifest" ]] || continue
+  name=$(basename "$(dirname "$manifest")")
+  install -D -m 0644 "$manifest" "$KIT/plugins/$name/plugin.yaml"
+done
+
 if ! grep -q '__SYSTEM_ADMIN_USERNAME__' "$KIT/compose/initial-config.yaml.template"; then
   echo "ERROR: initial-config template is missing __SYSTEM_ADMIN_USERNAME__" >&2
   exit 1
