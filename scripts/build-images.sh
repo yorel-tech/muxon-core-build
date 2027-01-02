@@ -53,6 +53,10 @@ require_jar "$CORE_DIR/services/core-services" "core-services"
 require_jar "$CORE_DIR/services/muxon-initializer" "muxon-initializer"
 require_jar "$CORE_DIR/services/orchestrator" "orchestrator"
 require_jar "$CORE_DIR/services/console-proxy" "console-proxy"
+if [ ! -d "$CORE_DIR/services/muxon-edge-agent/build/install/muxon-edge-agent/lib" ]; then
+  echo "ERROR: the edge agent is not built. Run first: make build-oss"
+  exit 1
+fi
 
 # -t arguments for one image: VERSION plus every extra tag.
 set_tag_args() {
@@ -80,6 +84,12 @@ for service in "${CORE_SERVICES[@]}"; do
     -f "$CORE_DIR/services/$service/Dockerfile" \
     "$CORE_DIR"
 done
+
+echo ""
+echo "Adding the edge image to orchestrator..."
+set_tag_args orchestrator
+VERSION="$VERSION" MUXON_CORE_DIR="$CORE_DIR" "$SCRIPT_DIR/add-edge-image.sh" \
+  "$IMAGE_PREFIX/orchestrator:$VERSION" "${TAG_ARGS[@]}"
 
 echo ""
 echo "Building web frontend..."

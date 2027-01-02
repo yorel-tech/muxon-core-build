@@ -40,8 +40,9 @@ make images-oss
 
 This:
 
-1. Builds service JARs in `../muxon-core` (`core-services`, `muxon-initializer`, `orchestrator`, `console-proxy`)
+1. Builds service JARs in `../muxon-core` (`core-services`, `muxon-initializer`, `orchestrator`, `console-proxy`) and the edge agent
 2. Builds images from those JARs plus `web` from `../muxon-web`
+3. Builds the [edge image](#edge-image) and adds it to the `orchestrator` image
 
 Push to a local registry (default `localhost:5000/yorel/...`):
 
@@ -55,6 +56,28 @@ Publish to GHCR:
 ```bash
 make publish-ghcr-oss
 ```
+
+## Edge image
+
+`edge-image/` builds the disk of the VMs that Muxon creates for edge nodes: Alpine Linux 3.25.1 with the edge agent, `nft`, `ip` and strongSwan. It is about 140 MB. The image has no SSH server, no key and no way to sign in; the VM gets its settings and certificate from a disk that Muxon attaches for the first start.
+
+The base is the official `alpine:3.25.1` container image, pinned by digest, and `apk` checks the signature of every package. `orchestrator` images carry the result in `/opt/muxon-edge-image`, with a `VERSION` file.
+
+To build it alone:
+
+```bash
+(cd ../muxon-core && ./gradlew :services:muxon-edge-agent:installDist)
+./edge-image/build.sh   # edge-image/out/muxon-edge.qcow2 and VERSION
+```
+
+Behind a proxy, set `http_proxy` and `https_proxy`, and `CA_BUNDLE` when the proxy ends TLS. To start the image in QEMU and drive it as Muxon does, run in `muxon-core` (needs `qemu-system-x86_64`, `qemu-img` and `xorriso`):
+
+```bash
+MUXON_EDGE_IMAGE=$PWD/../muxon-core-build/edge-image/out/muxon-edge.qcow2 \
+  ./gradlew :integration-tests:test --tests '*EdgeImageBootTest'
+```
+
+`make check` tests the scripts.
 
 ## Compose install kit
 

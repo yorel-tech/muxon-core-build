@@ -1,0 +1,13 @@
+#!/sbin/openrc-run
+description="Network settings and certificates of this edge node"
+
+depend() {
+  need localmount
+  after modules hwdrivers
+}
+
+start() {
+  ebegin "Setting up the edge node"
+  /usr/sbin/muxon-edge-setup
+  eend $?
+}
